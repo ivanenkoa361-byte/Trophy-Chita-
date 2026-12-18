@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Трофи Чита" />
+  <title>Трофи Чита</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-2: #1f242e;
+      --text: #f3f5f8;
+      --muted: #9aa3b2;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --border: rgba(255,255,255,0.1);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #map { position: fixed; inset: 0; z-index: 1; background: #141820; }
+    .topbar {
+      position: fixed; top: env(safe-area-inset-top, 12px); left: 12px; right: 12px;
+      z-index: 500; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; pointer-events: none;
+    }
+    .brand {
+      pointer-events: auto; display: flex; align-items: center; gap: 8px;
+      background: rgba(23,26,33,0.92); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 8px 14px; font-weight: 700; font-size: 14px;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); flex: 0 0 auto; }
+    .dot.ok { background: var(--ok); }
+    .score-pill { color: var(--ok); font-variant-numeric: tabular-nums; }
+    .sheet {
+      position: fixed; left: 0; right: 0; bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+      top: 0; z-index: 400; background: var(--bg); overflow-y: auto;
+      padding: 72px 14px 24px; display: none;
+    }
+    .sheet.active { display: block; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px; margin-bottom: 12px;
+    }
+    h2 { margin: 0 0 10px; font-size: 18px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+    input, select, textarea {
+      width: 100%; background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; font-size: 15px; outline: none;
+    }
+    .row { display: flex; gap: 8px; }
+    .btn {
+      width: 100%; margin-top: 12px; border: 0; border-radius: 12px;
+      padding: 12px 14px; font-size: 15px; font-weight: 700;
+      background: var(--accent); color: #fff; cursor: pointer;
+    }
+    .btn.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+    .btn.ok { background: var(--ok); color: #08130c; }
+    .btn.danger { background: var(--err); color: #fff; }
+    .btn.sm { width: auto; margin-top: 0; padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .list-item {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 12px; border-radius: 12px;
+      background: var(--panel); border: 1px solid var(--border); margin-bottom: 8px;
+    }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .nav {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 600;
+      background: rgba(23,26,33,0.96); backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+      padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    }
+    .nav button {
+      background: transparent; border: 0; color: var(--muted);
+      border-radius: 12px; padding: 6px 4px; font-size: 12px; font-weight: 600;
+      display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+    }
+    .nav button.active { background: var(--accent); color: #fff; }
+    .nav span.ico { font-size: 18px; line-height: 1; }
+    .toast {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      z-index: 1200; background: #1f242e; color: #fff;
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 9px 16px; font-size: 13px; display: none; white-space: nowrap;
+    }
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(0,0,0,0.72); backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 420px; max-height: 88vh; overflow-y: auto;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 16px;
+    }
+    .preview {
+      width: 100%; max-height: 220px; object-fit: cover;
+      border-radius: 12px; margin-top: 10px; border: 1px solid var(--border); display: none;
+    }
+    .popup-photo {
+      width: 100%; max-height: 150px; object-fit: cover;
+      border-radius: 8px; margin-top: 8px; display: block;
+    }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="topbar">
+    <div class="brand">
+      <span id="syncDot" class="dot"></span>
+      <span>Трофи Чита</span>
+      <span id="myScore" class="score-pill">0 очк.</span>
+    </div>
+  </div>
+
+  <section id="tab-add" class="sheet">
+    <div class="card">
+      <h2>Новая точка</h2>
+      <label>Название</label>
+      <input id="spotTitle" placeholder="Например, Брод на Ингоде" />
+
+      <label>Класс сложности</label>
+      <select id="spotClass">
+        <option value="1 · C">1 · C (Стандарт — 10 очк.)</option>
+        <option value="2 · C+">2 · C+ (Подготовленные — 25 очк.)</option>
+        <option value="3 · M">3 · M (Монстры — 50 очк.)</option>
+      </select>
+
+      <div class="row">
+        <div style="flex:1">
+          <label>Широта</label>
+          <input id="spotLat" inputmode="decimal" />
+        </div>
+        <div style="flex:1">
+          <label>Долгота</label>
+          <input id="spotLng" inputmode="decimal" />
+        </div>
+      </div>
+
+      <button class="btn secondary" type="button" onclick="fillFromMapCenter()">Взять центр карты</button>
+      <button class="btn secondary" type="button" onclick="fillFromGPS()">Мои GPS координаты</button>
+
+      <label>Комментарий</label>
+      <textarea id="spotNote" rows="2" placeholder="Подъезд, лебёдка, состояние..."></textarea>
+
+      <label>Фото точки (обязательно)</label>
+      <input id="spotPhotoInput" type="file" accept="image/*" capture="environment" onchange="onNewSpotPhotoSelected(event)" />
+      <img id="spotPhotoPreview" class="preview" alt="Предпросмотр фото точки" />
+
+      <button id="createSpotBtn" class="btn" type="button" onclick="createSpot()" disabled>Сохранить точку с фото</button>
+    </div>
+  </section>
+
+  <section id="tab-rank" class="sheet">
+    <div class="card">
+      <h2>Рейтинг экипажей</h2>
+      <div id="rankList" class="muted">Загрузка...</div>
+    </div>
+    <div class="card">
+      <h2>Все точки (<span id="spotsCount">0</span>)</h2>
+      <div id="spotsList" class="muted">Загрузка...</div>
+    </div>
+  </section>
+
+  <section id="tab-profile" class="sheet">
+    <div class="card">
+      <h2>Профиль экипажа</h2>
+      <label>Имя / позывной</label>
+      <input id="profName" placeholder="Например, Сергей" />
+      <label>Автомобиль</label>
+      <input id="profCar" placeholder="TLC 80 / УАЗ" />
+      <label>Госномер</label>
+      <input id="profPlate" placeholder="Р123АА75" />
+      <button class="btn ok" type="button" onclick="saveProfile()">Сохранить профиль</button>
+    </div>
+  </section>
+
+  <div id="takeModal" class="modal-backdrop" onclick="if(event.target===this) closeTakeModal()">
+    <div class="modal">
+      <h2 id="takeModalTitle">Взятие точки</h2>
+      <div id="takeModalMeta" class="muted"></div>
+      <label>Фото подтверждения (обязательно)</label>
+      <input id="takePhotoInput" type="file" accept="image/*" capture="environment" onchange="onPhotoSelected(event)" />
+      <img id="takePhotoPreview" class="preview" alt="Предпросмотр фото" />
+      <button id="confirmTakeBtn" class="btn ok" type="button" onclick="confirmTakeSpot()" disabled>Засчитать точку с фото</button>
+      <button class="btn secondary" type="button" onclick="closeTakeModal()">Отмена</button>
+    </div>
+  </div>
+
+  <div id="editModal" class="modal-backdrop" onclick="if(event.target===this) closeEditModal()">
+    <div class="modal">
+      <h2>Редактировать точку</h2>
+      <label>Название</label>
+      <input id="editSpotTitle" />
+
+      <label>Класс сложности</label>
+      <select id="editSpotClass">
+        <option value="1 · C">1 · C (Стандарт — 10 очк.)</option>
+        <option value="2 · C+">2 · C+ (Подготовленные — 25 очк.)</option>
+        <option value="3 · M">3 · M (Монстры — 50 очк.)</option>
+      </select>
+
+      <div class="row">
+        <div style="flex:1">
+          <label>Широта</label>
+          <input id="editSpotLat" inputmode="decimal" />
+        </div>
+        <div style="flex:1">
+          <label>Долгота</label>
+          <input id="editSpotLng" inputmode="decimal" />
+        </div>
+      </div>
+
+      <label>Комментарий</label>
+      <textarea id="editSpotNote" rows="2"></textarea>
+
+      <label>Заменить фото точки (необязательно)</label>
+      <input id="editSpotPhotoInput" type="file" accept="image/*" capture="environment" onchange="onEditSpotPhotoSelected(event)" />
+      <img id="editSpotPhotoPreview" class="preview" alt="Предпросмотр фото" />
+
+      <button id="saveEditSpotBtn" class="btn" type="button" onclick="saveSpotEdit()">Сохранить изменения</button>
+      <button class="btn danger" type="button" onclick="deleteSpotFromModal()">Удалить точку</button>
+      <button class="btn secondary" type="button" onclick="closeEditModal()">Отмена</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <nav class="nav">
+    <button id="nav-map" class="active" type="button" onclick="switchTab('map')"><span class="ico">🗺️</span>Карта</button>
+    <button id="nav-add" type="button" onclick="switchTab('add')"><span class="ico">＋</span>Метка</button>
+    <button id="nav-rank" type="button" onclick="switchTab('rank')"><span class="ico">🏆</span>Рейтинг</button>
+    <button id="nav-profile" type="button" onclick="switchTab('profile')"><span class="ico">🚙</span>Профиль</button>
+  </nav>
+
+  <script>
+    const SUPABASE_URL = 'https://hvaxcstqspdewthfqahf.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_J1Oi8fGtFKFwBclj12-Wsg_KpwhChmj';
+    const PHOTO_BUCKET = 'spot-photos';
+    const CLASS_POINTS = { '1 · C': 10, '2 · C+': 25, '3 · M': 50 };
+    const CLASS_COLORS = { '1 · C': '#3b82f6', '2 · C+': '#f59e0b', '3 · M': '#ef4444' };
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const profile = JSON.parse(localStorage.getItem('trophy_chita_profile') || '{}');
+    if (!profile.id) {
+      profile.id = 'crew_' + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem('trophy_chita_profile', JSON.stringify(profile));
+    }
+
+    const map = L.map('map', { zoomControl: false }).setView([52.0336, 113.5009], 11);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+
+    const markersLayer = L.layerGroup().addTo(map);
+    let spots = [];
+    let pendingSpot = null;
+    let pendingPhotoFile = null;
+    let newSpotPhotoFile = null;
+    let editingSpot = null;
+    let editSpotPhotoFile = null;
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2600);
+    }
+
+    function isOwner(spot) {
+      return Boolean(spot && spot.created_by_id && spot.created_by_id === profile.id);
+    }
+
+    function switchTab(tab) {
+      ['add', 'rank', 'profile'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('active', t === tab);
+        document.getElementById('nav-' + t).classList.toggle('active', t === tab);
+      });
+      document.getElementById('nav-map').classList.toggle('active', tab === 'map');
+      if (tab === 'add') fillFromMapCenter();
+      if (tab === 'rank') renderLists();
+      if (tab === 'profile') loadProfileForm();
+      if (tab === 'map') setTimeout(() => map.invalidateSize(), 50);
+    }
+
+    function loadProfileForm() {
+      document.getElementById('profName').value = profile.name || '';
+      document.getElementById('profCar').value = profile.car || '';
+      document.getElementById('profPlate').value = profile.plate || '';
+    }
+
+    function saveProfile() {
+      profile.name = document.getElementById('profName').value.trim() || 'Экипаж';
+      profile.car = document.getElementById('profCar').value.trim();
+      profile.plate = document.getElementById('profPlate').value.trim();
+      localStorage.setItem('trophy_chita_profile', JSON.stringify(profile));
+      toast('Профиль сохранён');
+      renderLists();
+    }
+
+    function fillFromMapCenter() {
+      const c = map.getCenter();
+      document.getElementById('spotLat').value = c.lat.toFixed(6);
+      document.getElementById('spotLng').value = c.lng.toFixed(6);
+    }
+
+    function fillFromGPS() {
+      if (!navigator.geolocation) return toast('GPS недоступен');
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          document.getElementById('spotLat').value = pos.coords.latitude.toFixed(6);
+          document.getElementById('spotLng').value = pos.coords.longitude.toFixed(6);
+          map.setView([pos.coords.latitude, pos.coords.longitude], 14);
+          toast('Координаты получены');
+        },
+        () => toast('Нет доступа к геолокации')
+      );
+    }
+
+    function getPoints(s) {
+      return CLASS_POINTS[s.class_type || s.cls] || Number(s.points) || 10;
+    }
+
+    function onNewSpotPhotoSelected(event) {
+      const file = event.target.files && event.target.files[0];
+      const preview = document.getElementById('spotPhotoPreview');
+      const btn = document.getElementById('createSpotBtn');
+      if (!file) {
+        newSpotPhotoFile = null;
+        preview.style.display = 'none';
+        btn.disabled = true;
+        return;
+      }
+      newSpotPhotoFile = file;
+      preview.src = URL.createObjectURL(file);
+      preview.style.display = 'block';
+      btn.disabled = false;
+    }
+
+    function openEditModal(spotId) {
+      const spot = spots.find(s => String(s.id) === String(spotId));
+      if (!spot) return;
+      if (!isOwner(spot)) return toast('Редактировать можно только свою точку');
+
+      editingSpot = spot;
+      editSpotPhotoFile = null;
+      document.getElementById('editSpotTitle').value = spot.title || '';
+      document.getElementById('editSpotClass').value = spot.class_type || spot.cls || '1 · C';
+      document.getElementById('editSpotLat').value = spot.lat;
+      document.getElementById('editSpotLng').value = spot.lng;
+      document.getElementById('editSpotNote').value = spot.note || '';
+
+      const input = document.getElementById('editSpotPhotoInput');
+      const preview = document.getElementById('editSpotPhotoPreview');
+      input.value = '';
+      if (spot.photo_url) {
+        preview.src = spot.photo_url;
+        preview.style.display = 'block';
+      } else {
+        preview.src = '';
+        preview.style.display = 'none';
+      }
+      document.getElementById('editModal').classList.add('open');
+    }
+
+    function closeEditModal() {
+      editingSpot = null;
+      editSpotPhotoFile = null;
+      document.getElementById('editModal').classList.remove('open');
+    }
+
+    function onEditSpotPhotoSelected(event) {
+      const file = event.target.files && event.target.files[0];
+      const preview = document.getElementById('editSpotPhotoPreview');
+      if (!file) {
+        editSpotPhotoFile = null;
+        if (editingSpot && editingSpot.photo_url) {
+          preview.src = editingSpot.photo_url;
+          preview.style.display = 'block';
+        } else {
+          preview.style.display = 'none';
+        }
+        return;
+      }
+      editSpotPhotoFile = file;
+      preview.src = URL.createObjectURL(file);
+      preview.style.display = 'block';
+    }
+
+    async function saveSpotEdit() {
+      if (!editingSpot || !isOwner(editingSpot)) return toast('Нет прав на изменение');
+      const title = document.getElementById('editSpotTitle').value.trim();
+      const class_type = document.getElementById('editSpotClass').value;
+      const lat = parseFloat(document.getElementById('editSpotLat').value);
+      const lng = parseFloat(document.getElementById('editSpotLng').value);
+      const note = document.getElementById('editSpotNote').value.trim();
+
+      if (!title || Number.isNaN(lat) || Number.isNaN(lng)) {
+        return toast('Укажи название и координаты');
+      }
+
+      const btn = document.getElementById('saveEditSpotBtn');
+      btn.disabled = true;
+      btn.textContent = 'Сохранение...';
+
+      try {
+        let photo_url = editingSpot.photo_url || null;
+        if (editSpotPhotoFile) {
+          photo_url = await uploadPhoto('spots', editSpotPhotoFile);
+        }
+
+        const patch = {
+          title,
+          class_type,
+          cls: class_type,
+          color: CLASS_COLORS[class_type] || '#3b82f6',
+          points: CLASS_POINTS[class_type] || 10,
+          lat,
+          lng,
+          note,
+          photo_url
+        };
+
+        const { error } = await sb
+          .from('spots')
+          .update(patch)
+          .eq('id', editingSpot.id)
+          .eq('created_by_id', profile.id);
+
+        if (error) throw error;
+
+        toast('Точка обновлена');
+        closeEditModal();
+        map.closePopup();
+        await loadSpots();
+      } catch (err) {
+        toast('Ошибка: ' + (err.message || err));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Сохранить изменения';
+      }
+    }
+
+    async function deleteSpotById(spotId) {
+      const spot = spots.find(s => String(s.id) === String(spotId));
+      if (!spot) return;
+      if (!isOwner(spot)) return toast('Удалить можно только свою точку');
+      if (!confirm(`Удалить точку «${spot.title || 'Точка'}»?`)) return;
+
+      const { error } = await sb
+        .from('spots')
+        .delete()
+        .eq('id', spot.id)
+        .eq('created_by_id', profile.id);
+
+      if (error) return toast('Ошибка удаления: ' + error.message);
+
+      toast('Точка удалена');
+      closeEditModal();
+      map.closePopup();
+      await loadSpots();
+    }
+
+    async function deleteSpotFromModal() {
+      if (!editingSpot) return;
+      await deleteSpotById(editingSpot.id);
+    }
+
+    function openTakeModal(spot) {
+      pendingSpot = spot;
+      pendingPhotoFile = null;
+      const input = document.getElementById('takePhotoInput');
+      const preview = document.getElementById('takePhotoPreview');
+      const btn = document.getElementById('confirmTakeBtn');
+      input.value = '';
+      preview.src = '';
+      preview.style.display = 'none';
+      btn.disabled = true;
+      document.getElementById('takeModalTitle').textContent = spot.title || 'Точка';
+      document.getElementById('takeModalMeta').textContent = `${spot.class_type || spot.cls || '1 · C'} · ${getPoints(spot)} очк. — прикрепите фото для взятия`;
+      document.getElementById('takeModal').classList.add('open');
+    }
+
+    function closeTakeModal() {
+      pendingSpot = null;
+      pendingPhotoFile = null;
+      document.getElementById('takeModal').classList.remove('open');
+    }
+
+    function onPhotoSelected(event) {
+      const file = event.target.files && event.target.files[0];
+      const preview = document.getElementById('takePhotoPreview');
+      const btn = document.getElementById('confirmTakeBtn');
+      if (!file) {
+        pendingPhotoFile = null;
+        preview.style.display = 'none';
+        btn.disabled = true;
+        return;
+      }
+      pendingPhotoFile = file;
+      preview.src = URL.createObjectURL(file);
+      preview.style.display = 'block';
+      btn.disabled = false;
+    }
+
+    async function compressImage(file, maxSide = 1280, quality = 0.8) {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = URL.createObjectURL(file);
+      });
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    }
+
+    async function uploadPhoto(folder, file) {
+      const blob = await compressImage(file);
+      const path = `${folder}/${profile.id}_${Date.now()}.jpg`;
+      const { error } = await sb.storage
+        .from(PHOTO_BUCKET)
+        .upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+      if (error) throw error;
+      const { data: pub } = sb.storage.from(PHOTO_BUCKET).getPublicUrl(path);
+      return pub.publicUrl;
+    }
+
+    async function confirmTakeSpot() {
+      if (!pendingSpot) return;
+      if (!pendingPhotoFile) {
+        return toast('Сначала добавьте фото');
+      }
+      const btn = document.getElementById('confirmTakeBtn');
+      btn.disabled = true;
+      btn.textContent = 'Загрузка фото...';
+
+      try {
+        const photoUrl = await uploadPhoto(String(pendingSpot.id), pendingPhotoFile);
+        const patch = {
+          taken_by_id: profile.id,
+          taken_by_name: profile.name || 'Экипаж',
+          taken_by_car: [profile.car, profile.plate].filter(Boolean).join(' · '),
+          taken_photo_url: photoUrl,
+          taken_at: new Date().toISOString()
+        };
+
+        const { error: updateError } = await sb.from('spots').update(patch).eq('id', pendingSpot.id);
+        if (updateError) throw updateError;
+
+        toast('Точка засчитана с фото');
+        closeTakeModal();
+        map.closePopup();
+        await loadSpots();
+      } catch (err) {
+        toast('Ошибка фото: ' + (err.message || err));
+      } finally {
+        btn.textContent = 'Засчитать точку с фото';
+        btn.disabled = !pendingPhotoFile;
+      }
+    }
+
+    async function releaseSpot(spot) {
+      if (spot.taken_by_id !== profile.id) {
+        return toast('Снять взятие может только ваш экипаж');
+      }
+      const { error } = await sb.from('spots').update({
+        taken_by_id: null,
+        taken_by_name: null,
+        taken_by_car: null,
+        taken_photo_url: null,
+        taken_at: null
+      }).eq('id', spot.id);
+      if (error) return toast('Ошибка: ' + error.message);
+      toast('Взятие снято');
+      map.closePopup();
+      await loadSpots();
+    }
+
+    function renderMarkers() {
+      markersLayer.clearLayers();
+      let myPts = 0;
+
+      spots.forEach(s => {
+        const pts = getPoints(s);
+        const taken = Boolean(s.taken_by_id);
+        const owner = isOwner(s);
+        if (s.taken_by_id === profile.id) myPts += pts;
+
+        const marker = L.circleMarker([s.lat, s.lng], {
+          radius: 10,
+          color: '#fff',
+          weight: 2,
+          fillColor: taken ? '#22c55e' : '#3b82f6',
+          fillOpacity: 0.95
+        });
+
+        const photoHtml = s.taken_photo_url
+          ? `<img class="popup-photo" src="${escapeHtml(s.taken_photo_url)}" alt="Фото взятия" />`
+          : (s.photo_url ? `<img class="popup-photo" src="${escapeHtml(s.photo_url)}" alt="Фото точки" />` : '');
+
+        const div = document.createElement('div');
+        div.innerHTML = `
+          <div style="min-width:190px">
+            <strong>${escapeHtml(s.title || 'Точка')}</strong><br/>
+            <span style="opacity:.8">${escapeHtml(s.class_type || s.cls || '1 · C')} · ${pts} очк.</span>
+            ${s.note ? `<div style="margin-top:4px;font-size:12px">${escapeHtml(s.note)}</div>` : ''}
+            <div style="margin-top:6px;font-size:12px;color:${taken ? '#22c55e' : '#9aa3b2'}">
+              ${taken ? 'Взял: ' + escapeHtml(s.taken_by_name || 'Экипаж') : 'Свободна (нужно фото)'}
+            </div>
+            ${photoHtml}
+          </div>
+        `;
+
+        const btn = document.createElement('button');
+        btn.style.cssText = 'margin-top:8px;width:100%;padding:7px;border:0;border-radius:8px;background:#3b82f6;color:#fff;font-weight:700;cursor:pointer';
+        if (taken && s.taken_by_id === profile.id) {
+          btn.textContent = 'Отменить взятие';
+          btn.onclick = () => releaseSpot(s);
+        } else if (taken) {
+          btn.textContent = 'Заменить фото взятия';
+          btn.onclick = () => openTakeModal(s);
+        } else {
+          btn.textContent = 'Взять точку (фото)';
+          btn.onclick = () => openTakeModal(s);
+        }
+        div.appendChild(btn);
+
+        if (owner) {
+          const editBtn = document.createElement('button');
+          editBtn.style.cssText = 'margin-top:6px;width:100%;padding:7px;border:1px solid rgba(255,255,255,0.18);border-radius:8px;background:#1f242e;color:#fff;font-weight:600;cursor:pointer';
+          editBtn.textContent = 'Изменить / удалить точку';
+          editBtn.onclick = () => openEditModal(s.id);
+          div.appendChild(editBtn);
+        }
+
+        marker.bindPopup(div);
+        marker.addTo(markersLayer);
+      });
+
+      document.getElementById('myScore').textContent = myPts + ' очк.';
+    }
+
+    function renderLists() {
+      document.getElementById('spotsCount').textContent = spots.length;
+
+      const scores = new Map();
+      spots.forEach(s => {
+        if (!s.taken_by_id) return;
+        const cur = scores.get(s.taken_by_id) || {
+          name: s.taken_by_name || 'Экипаж',
+          car: s.taken_by_car || '',
+          pts: 0,
+          count: 0
+        };
+        cur.pts += getPoints(s);
+        cur.count += 1;
+        scores.set(s.taken_by_id, cur);
+      });
+
+      const rank = [...scores.values()].sort((a, b) => b.pts - a.pts);
+      document.getElementById('rankList').innerHTML = rank.length
+        ? rank.map((r, i) => `
+            <div class="list-item">
+              <div>
+                <strong>#${i + 1} ${escapeHtml(r.name)}</strong>
+                <div class="muted">${escapeHtml(r.car)} · точек: ${r.count}</div>
+              </div>
+              <strong style="color:#22c55e">${r.pts} очк.</strong>
+            </div>
+          `).join('')
+        : 'Пока никто не взял ни одной точки.';
+
+      document.getElementById('spotsList').innerHTML = spots.length
+        ? spots.map(s => {
+            const owner = isOwner(s);
+            const status = s.taken_by_id
+              ? (s.taken_photo_url ? '📷 ' : '✅ ') + escapeHtml(s.taken_by_name || '')
+              : (s.photo_url ? '🖼️ ' : '') + 'Свободна';
+            return `
+              <div class="list-item">
+                <div style="flex:1;min-width:0" onclick="focusSpot(${s.lat}, ${s.lng})">
+                  <strong>${escapeHtml(s.title || 'Точка')}</strong>
+                  <div class="muted">${escapeHtml(s.class_type || s.cls || '1 · C')} · ${getPoints(s)} очк. · ${status}</div>
+                </div>
+                ${owner ? `
+                  <div class="actions">
+                    <button class="btn secondary sm" type="button" onclick="openEditModal('${escapeHtml(String(s.id))}')">Изм.</button>
+                    <button class="btn danger sm" type="button" onclick="deleteSpotById('${escapeHtml(String(s.id))}')">Уд.</button>
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')
+        : 'Точек пока нет.';
+    }
+
+    function focusSpot(lat, lng) {
+      switchTab('map');
+      map.setView([lat, lng], 15);
+    }
+
+    async function createSpot() {
+      const title = document.getElementById('spotTitle').value.trim();
+      const class_type = document.getElementById('spotClass').value;
+      const lat = parseFloat(document.getElementById('spotLat').value);
+      const lng = parseFloat(document.getElementById('spotLng').value);
+      const note = document.getElementById('spotNote').value.trim();
+
+      if (!title || Number.isNaN(lat) || Number.isNaN(lng)) {
+        return toast('Укажи название и координаты');
+      }
+      if (!newSpotPhotoFile) {
+        return toast('Сделай или выбери фото точки');
+      }
+
+      const btn = document.getElementById('createSpotBtn');
+      btn.disabled = true;
+      btn.textContent = 'Загрузка фото...';
+
+      try {
+        const photoUrl = await uploadPhoto('spots', newSpotPhotoFile);
+        const payload = {
+          title,
+          class_type,
+          cls: class_type,
+          color: CLASS_COLORS[class_type] || '#3b82f6',
+          points: CLASS_POINTS[class_type] || 10,
+          lat,
+          lng,
+          note,
+          photo_url: photoUrl,
+          created_by_id: profile.id,
+          created_by_name: profile.name || 'Экипаж'
+        };
+
+        const { error } = await sb.from('spots').insert(payload);
+        if (error) throw error;
+
+        document.getElementById('spotTitle').value = '';
+        document.getElementById('spotNote').value = '';
+        document.getElementById('spotPhotoInput').value = '';
+        document.getElementById('spotPhotoPreview').src = '';
+        document.getElementById('spotPhotoPreview').style.display = 'none';
+        newSpotPhotoFile = null;
+
+        toast('Точка добавлена с фото');
+        await loadSpots();
+        switchTab('map');
+        map.setView([lat, lng], 14);
+      } catch (err) {
+        toast('Ошибка: ' + (err.message || err));
+      } finally {
+        btn.textContent = 'Сохранить точку с фото';
+        btn.disabled = !newSpotPhotoFile;
+      }
+    }
+
+    async function loadSpots() {
+      const { data, error } = await sb.from('spots').select('*').order('created_at', { ascending: false });
+      const dot = document.getElementById('syncDot');
+      if (error) {
+        dot.classList.remove('ok');
+        toast('Supabase: ' + error.message);
+        return;
+      }
+      dot.classList.add('ok');
+      spots = data || [];
+      renderMarkers();
+      renderLists();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    loadProfileForm();
+    fillFromMapCenter();
+    loadSpots();
+    sb.channel('spots-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'spots' }, () => loadSpots())
+      .subscribe();
+  </script>
+</body>
+</html>
