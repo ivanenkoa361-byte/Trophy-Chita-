@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Трофи Чита</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body, html { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f1114; color: #f3f4f6; }
+    #map { width: 100%; height: 100%; z-index: 1; }
+
+    .top-overlay { position: fixed; top: 12px; left: 12px; right: 12px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .top-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .pill {
+      pointer-events: auto; background: rgba(24, 27, 32, 0.92); color: #fff;
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 999px;
+      padding: 8px 14px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
+      backdrop-filter: blur(10px); cursor: pointer;
+    }
+    .pill.accent { border-color: rgba(255, 106, 43, 0.5); color: #ff8a57; }
+    .icon-btn {
+      pointer-events: auto; width: 38px; height: 38px; border-radius: 50%;
+      background: rgba(24, 27, 32, 0.92); border: 1px solid rgba(255,255,255,0.12);
+      color: #fff; font-weight: 700; display: grid; place-items: center; cursor: pointer;
+    }
+
+    .banner {
+      position: fixed; left: 12px; right: 12px; bottom: 84px; z-index: 1000;
+      background: #231b17; border: 1px solid #d96b27; border-radius: 16px;
+      padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .banner.hidden { display: none; }
+    .banner-title { font-weight: 700; font-size: 14px; color: #ff9d66; }
+    .banner-sub { font-size: 12px; color: #e5d5cc; margin-top: 2px; }
+
+    .fab-loc {
+      position: fixed; right: 14px; bottom: 162px; z-index: 1000;
+      width: 46px; height: 46px; border-radius: 50%;
+      background: #181b20; color: #ff6a2b; border: 1px solid rgba(255,255,255,0.15);
+      font-weight: 800; font-size: 16px; cursor: pointer;
+    }
+
+    .bottom-nav {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 1200;
+      background: #121418; border-top: 1px solid rgba(255,255,255,0.08);
+      display: grid; grid-template-columns: repeat(4, 1fr); padding: 8px 0 18px;
+    }
+    .nav-btn {
+      background: none; border: none; color: #8e95a0; font-size: 12px; font-weight: 600;
+      display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer;
+    }
+    .nav-btn.active { color: #ff6a2b; }
+
+    .screen {
+      position: fixed; inset: 0 0 68px 0; z-index: 1100; background: #0f1114;
+      overflow-y: auto; padding: 18px 14px 30px; display: none;
+    }
+    .screen.active { display: block; }
+    .card {
+      background: #181b20; border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 16px; padding: 14px; margin-bottom: 12px;
+    }
+    .car-alert { border-color: rgba(217, 107, 39, 0.55); background: #211916; }
+    .muted { color: #9ca3af; font-size: 13px; }
+    .orange { color: #ff6a2b; font-weight: 700; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    input, select, textarea, button.action {
+      width: 100%; border-radius: 12px; border: 1px solid #303640;
+      background: #111418; color: #fff; padding: 11px 12px; font-size: 14px;
+    }
+    button.action { background: #ff6a2b; border: none; font-weight: 700; cursor: pointer; }
+    button.action.secondary { background: #262b33; }
+
+    .modal {
+      position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,0.7);
+      display: none; align-items: flex-end; justify-content: center;
+    }
+    .modal.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 520px; background: #181b20; border-radius: 20px 20px 0 0;
+      padding: 18px; display: flex; flex-direction: column; gap: 10px;
+    }
+
+    .trophy-badge {
+      padding: 6px 10px; border-radius: 10px; color: #fff; font-weight: 800; font-size: 13px;
+      border: 2px solid #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.45); white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="top-overlay">
+    <div class="top-row">
+      <div class="pill">▾ Чита</div>
+      <div style="display:flex; gap:8px;">
+        <button class="icon-btn" id="btnHelp" title="Справка">?</button>
+        <button class="icon-btn" id="btnResetView" title="Центр Читы">↻</button>
+      </div>
+    </div>
+    <div class="top-row" style="justify-content:flex-start;">
+      <button class="pill" id="btnAddSpot">+ Новая метка</button>
+      <button class="pill accent" id="btnPartners">Скрыть партнёров</button>
+    </div>
+  </div>
+
+  <button class="fab-loc" id="btnLoc" title="Моё местоположение">Я</button>
+
+  <div class="banner" id="carBanner">
+    <div>
+      <div class="banner-title">Укажите госномер</div>
+      <div class="banner-sub">Без него нельзя забрать метку: номер на фото сверяется с профилем.</div>
+    </div>
+    <button class="pill" id="btnBannerFix">✕</button>
+  </div>
+
+  <div class="screen" id="screenHelp">
+    <h2 style="margin-top:0;">Помощь и партнёры</h2>
+    <div class="card">
+      <div style="font-weight:700; margin-bottom:6px;">Как играть в «Трофи Чита»</div>
+      <div class="muted">1. Заполни автомобиль и госномер во вкладке «Профиль».<br>2. Нажми на карту или «+ Новая метка», чтобы поставить точку класса C, C+, M и т.д.<br>3. При взятии метки приложи фото авто с читаемым номером.</div>
+    </div>
+    <div class="card" id="partnersCard">
+      <div class="orange" style="margin-bottom:4px;">Партнёры игры (Чита)</div>
+      <div class="muted">Автосервис 4×4, шиномонтаж, лебёдки и эвакуация — подключатся после запуска сервера.</div>
+    </div>
+  </div>
+
+  <div class="screen" id="screenChats">
+    <h2 style="margin-top:0;">Чаты</h2>
+    <div class="card">
+      <div style="font-weight:700;">Общий чат — Чита</div>
+      <div class="muted">Локальный прототип: для переписки между игроками нужен бэкенд (Supabase / Firebase).</div>
+    </div>
+  </div>
+
+  <div class="screen" id="screenProfile">
+    <h2 style="margin-top:0;">Профиль</h2>
+    <div class="card">
+      <div style="font-size:18px; font-weight:800;" id="pName">Игрок Читы</div>
+      <div class="muted">Очки в городе Чита: <span class="orange" id="pPoints">0</span> • Взято меток: <span id="pTaken">0</span></div>
+    </div>
+
+    <div class="card car-alert" id="carCard">
+      <div class="muted">Мой автомобиль</div>
+      <div class="orange" style="font-size:16px; margin:4px 0;" id="carSummary">Добавьте автомобиль</div>
+      <div class="muted">Без него нельзя брать и устанавливать метки</div>
+      <div class="row" style="margin-top:10px;">
+        <input id="carModel" placeholder="Модель (напр. УАЗ / Jeep)" />
+        <input id="carPlate" placeholder="Госномер (напр. А123ВС75)" />
+      </div>
+      <button class="action" style="margin-top:8px;" id="saveCar">Сохранить авто</button>
+    </div>
+
+    <div class="card">
+      <div class="muted" style="margin-bottom:8px;">ИГРА</div>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <div>Моя активность: <strong id="actCount">0 действий</strong></div>
+        <div>Рейтинг: <strong id="rankText">Новичок (Чита)</strong></div>
+        <div>Город: <strong>Чита</strong></div>
+        <div>Офлайн-карты: <span class="muted">для полного кэша тайлов нужен PWA/сервер</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-nav">
+    <button class="nav-btn active" data-tab="map"><span>◎</span>Карта</button>
+    <button class="nav-btn" data-tab="help"><span>🤝</span>Помощь</button>
+    <button class="nav-btn" data-tab="chats"><span>💬</span>Чаты</button>
+    <button class="nav-btn" data-tab="profile"><span>👤</span>Профиль</button>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="sheet">
+      <div style="font-weight:800; font-size:16px;">Новая метка в Чите</div>
+      <input id="mTitle" placeholder="Название (например, Сухой лог / Ингода)" />
+      <select id="mClass">
+        <option value="C|#2e7d32|10">1 · C (Стандарт)</option>
+        <option value="C+|#d9822b|20">2 · C+ (Подготовленный)</option>
+        <option value="M|#c62828|30">3 · M (Монстры / Жесть)</option>
+      </select>
+      <textarea id="mNote" rows="2" placeholder="Легенда, координаты, проезд..."></textarea>
+      <div class="row">
+        <button class="action secondary" id="mCancel">Отмена</button>
+        <button class="action" id="mSave">Создать</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const CHITA = [52.0336, 113.5009];
+    const KEY = 'trophy_chita_game_v1';
+
+    const defaultState = {
+      car: { model: '', plate: '' },
+      points: 0,
+      takenCount: 0,
+      actions: 0,
+      showPartners: true,
+      spots: [
+        { id: 1, lat: 52.055, lng: 113.48, cls: 'C', color: '#2e7d32', pts: 10, title: 'Смотровая Титовская', taken: false },
+        { id: 2, lat: 52.018, lng: 113.54, cls: 'C+', color: '#d9822b', pts: 20, title: 'Берег Ингоды', taken: false },
+        { id: 3, lat: 51.995, lng: 113.45, cls: 'M', color: '#c62828', pts: 30, title: 'Карьер / Грязь', taken: false }
+      ]
+    };
+
+    let state = Object.assign({}, defaultState, JSON.parse(localStorage.getItem(KEY) || '{}'));
+    function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+
+    const map = L.map('map').setView(CHITA, 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+
+    // Примерный пунктирный контур зоны вокруг Читы
+    const zoneCoords = [
+      [52.16, 113.30], [52.19, 113.56], [52.08, 113.76],
+      [51.92, 113.68], [51.89, 113.38], [52.01, 113.22]
+    ];
+    L.polygon(zoneCoords, { color: '#ff6a2b', weight: 2, dashArray: '8,8', fillOpacity: 0.04 }).addTo(map);
+
+    const spotLayer = L.layerGroup().addTo(map);
+    let pendingLatLng = null;
+    let addingMode = false;
+
+    function renderSpots() {
+      spotLayer.clearLayers();
+      state.spots.forEach((s) => {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="trophy-badge" style="background:${s.taken ? '#374151' : s.color}">${s.pts} · ${s.cls}${s.taken ? ' ✓' : ''}</div>`
+        });
+        const m = L.marker([s.lat, s.lng], { icon });
+        m.bindPopup(`
+          <div style="color:#111; min-width:170px;">
+            <b>${s.title}</b><br>Класс: ${s.cls} (${s.pts} очков)<br>
+            Статус: ${s.taken ? 'Взята' : 'Свободна'}<br><br>
+            <button onclick="takeSpot(${s.id})" style="padding:6px 10px;border:none;border-radius:8px;background:#ff6a2b;color:#fff;font-weight:700;cursor:pointer;">Взять метку</button>
+          </div>
+        `);
+        m.addTo(spotLayer);
+      });
+    }
+
+    window.takeSpot = function(id) {
+      if (!state.car.plate.trim()) {
+        alert('Сначала укажите госномер автомобиля в Профиле.');
+        return;
+      }
+      const spot = state.spots.find(x => x.id === id);
+      if (!spot || spot.taken) return alert('Метка уже взята.');
+      spot.taken = true;
+      state.points += spot.pts;
+      state.takenCount += 1;
+      state.actions += 1;
+      save();
+      renderSpots();
+      renderUI();
+      map.closePopup();
+      alert(`Метка «${spot.title}» засчитана для номера ${state.car.plate}!`);
+    };
+
+    function renderUI() {
+      const hasCar = Boolean(state.car.plate.trim());
+      document.getElementById('carBanner').classList.toggle('hidden', hasCar);
+      document.getElementById('carSummary').textContent = hasCar
+        ? `${state.car.model || 'Авто'} • ${state.car.plate}`
+        : 'Добавьте автомобиль';
+      document.getElementById('carCard').classList.toggle('car-alert', !hasCar);
+      document.getElementById('pPoints').textContent = state.points;
+      document.getElementById('pTaken').textContent = state.takenCount;
+      document.getElementById('actCount').textContent = `${state.actions} действий`;
+      document.getElementById('rankText').textContent = state.points >= 50 ? 'Трофи-лидер (Чита)' : 'Новичок (Чита)';
+      document.getElementById('partnersCard').style.display = state.showPartners ? 'block' : 'none';
+      document.getElementById('btnPartners').textContent = state.showPartners ? 'Скрыть партнёров' : 'Показать партнёров';
+    }
+
+    renderSpots();
+    renderUI();
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.getElementById('screenHelp').classList.toggle('active', tab === 'help');
+        document.getElementById('screenChats').classList.toggle('active', tab === 'chats');
+        document.getElementById('screenProfile').classList.toggle('active', tab === 'profile');
+      });
+    });
+
+    document.getElementById('btnBannerFix').onclick = () => document.getElementById('carBanner').classList.add('hidden');
+    document.getElementById('btnResetView').onclick = () => map.setView(CHITA, 11);
+    document.getElementById('btnHelp').onclick = () => document.querySelector('[data-tab="help"]').click();
+    document.getElementById('btnPartners').onclick = () => { state.showPartners = !state.showPartners; save(); renderUI(); };
+
+    document.getElementById('btnAddSpot').onclick = () => {
+      if (!state.car.plate.trim()) return alert('Сначала укажите госномер в Профиле.');
+      addingMode = true;
+      alert('Нажмите на карту Читы, куда поставить метку.');
+    };
+
+    map.on('click', (e) => {
+      if (!addingMode) return;
+      addingMode = false;
+      pendingLatLng = e.latlng;
+      document.getElementById('mTitle').value = '';
+      document.getElementById('mNote').value = '';
+      document.getElementById('modal').classList.add('open');
+    });
+
+    document.getElementById('mCancel').onclick = () => document.getElementById('modal').classList.remove('open');
+    document.getElementById('mSave').onclick = () => {
+      if (!pendingLatLng) return;
+      const [cls, color, pts] = document.getElementById('mClass').value.split('|');
+      state.spots.push({
+        id: Date.now(),
+        lat: pendingLatLng.lat,
+        lng: pendingLatLng.lng,
+        cls,
+        color,
+        pts: Number(pts),
+        title: document.getElementById('mTitle').value.trim() || `Точка ${cls}`,
+        taken: false
+      });
+      state.actions += 1;
+      save();
+      renderSpots();
+      renderUI();
+      document.getElementById('modal').classList.remove('open');
+    };
+
+    document.getElementById('saveCar').onclick = () => {
+      state.car.model = document.getElementById('carModel').value.trim();
+      state.car.plate = document.getElementById('carPlate').value.trim().toUpperCase();
+      save();
+      renderUI();
+      alert('Автомобиль сохранён.');
+    };
+
+    document.getElementById('btnLoc').onclick = () => {
+      if (!navigator.geolocation) return alert('GPS недоступен');
+      navigator.geolocation.getCurrentPosition(
+        pos => map.setView([pos.coords.latitude, pos.coords.longitude], 14),
+        () => alert('Разреши доступ к геолокации в Safari.')
+      );
+    };
+  </script>
+</body>
+</html>
