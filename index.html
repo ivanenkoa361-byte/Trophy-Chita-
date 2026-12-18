@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Трофи Чита" />
+  <title>Трофи Чита</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-2: #1f2430;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: #2a303c;
+      --c1: #22c55e;
+      --c2: #f59e0b;
+      --c3: #ef4444;
+      --accent: #3b82f6;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    #map { width: 100%; height: 100%; z-index: 1; }
+
+    .topbar {
+      position: fixed; top: env(safe-area-inset-top, 12px); left: 12px; right: 12px; z-index: 1000;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      pointer-events: none;
+    }
+    .badge {
+      pointer-events: auto; background: rgba(23, 26, 33, 0.92); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 14px; padding: 8px 12px;
+      display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px;
+      box-shadow: 0 6px 20px rgba(0,0,0,.35);
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c2); }
+    .status-dot.ok { background: var(--c1); }
+    .status-dot.err { background: var(--c3); }
+
+    .icon-btn {
+      pointer-events: auto; width: 40px; height: 40px; border-radius: 12px;
+      background: rgba(23, 26, 33, 0.92); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); color: var(--text); font-size: 18px;
+      display: grid; place-items: center; cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0,0,0,.35);
+    }
+
+    .bottombar {
+      position: fixed; bottom: calc(env(safe-area-inset-bottom, 12px) + 8px); left: 12px; right: 12px; z-index: 1000;
+      background: rgba(23, 26, 33, 0.95); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 18px; padding: 8px;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.5);
+    }
+    .nav-btn {
+      background: transparent; border: none; color: var(--muted); border-radius: 12px;
+      padding: 8px 4px; font-size: 11px; font-weight: 600;
+      display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+    }
+    .nav-btn span.ico { font-size: 18px; line-height: 1; }
+    .nav-btn.active { background: var(--panel-2); color: var(--text); }
+    .nav-btn.add-btn { background: var(--accent); color: #fff; }
+
+    .hint-pill {
+      position: fixed; top: calc(env(safe-area-inset-top, 12px) + 56px); left: 50%; transform: translateX(-50%);
+      z-index: 1000; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 999px;
+      font-size: 13px; font-weight: 600; display: none; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+      white-space: nowrap;
+    }
+    .hint-pill.show { display: block; }
+
+    .sheet-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 2000;
+      display: none; align-items: flex-end; justify-content: center;
+    }
+    .sheet-backdrop.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 520px; max-height: 82vh; overflow-y: auto;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 22px 22px 0 0; padding: 18px 16px calc(env(safe-area-inset-bottom, 16px) + 18px);
+    }
+    .sheet h2 { margin: 0 0 12px; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
+    .close-btn { background: var(--panel-2); border: none; color: var(--text); width: 32px; height: 32px; border-radius: 10px; font-size: 16px; cursor: pointer; }
+
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+    input, textarea, select {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 12px; padding: 11px 12px; font-size: 15px; font-family: inherit;
+    }
+    textarea { min-height: 70px; resize: vertical; }
+
+    .cls-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+    .cls-opt {
+      border: 1px solid var(--border); background: var(--bg); color: var(--text);
+      border-radius: 12px; padding: 10px 6px; text-align: center; cursor: pointer; font-weight: 700; font-size: 13px;
+    }
+    .cls-opt small { display: block; font-weight: 500; color: var(--muted); font-size: 11px; margin-top: 2px; }
+    .cls-opt.selected { border-color: #fff; background: var(--panel-2); }
+
+    .btn-primary {
+      width: 100%; margin-top: 14px; background: var(--accent); color: #fff; border: none;
+      border-radius: 12px; padding: 13px; font-size: 15px; font-weight: 700; cursor: pointer;
+    }
+    .btn-success { background: var(--c1); color: #052e16; }
+    .btn-primary:disabled { opacity: .55; }
+
+    .leader-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 12px; margin-bottom: 8px; font-size: 14px;
+    }
+    .leader-pts { font-weight: 800; color: var(--c1); }
+
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    }
+    .popup-cls { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #000; margin-bottom: 6px; }
+    .popup-btn {
+      width: 100%; margin-top: 8px; padding: 8px; border: none; border-radius: 8px;
+      background: var(--c1); color: #052e16; font-weight: 700; cursor: pointer;
+    }
+    .marker-dot {
+      width: 24px; height: 24px; border-radius: 50%; border: 3px solid #fff;
+      display: grid; place-items: center; font-size: 11px; font-weight: 800; color: #000;
+      box-shadow: 0 3px 10px rgba(0,0,0,.5);
+    }
+    .marker-dot.taken { opacity: .55; border-style: dashed; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="topbar">
+    <div class="badge">
+      <span id="statusDot" class="status-dot"></span>
+      <span>Трофи Чита</span>
+      <span id="ptsBadge" style="color:var(--c1); margin-left:4px;">0 очк.</span>
+    </div>
+    <button class="icon-btn" id="refreshBtn" title="Обновить карту">↻</button>
+  </div>
+
+  <div class="hint-pill" id="addHint">Нажми на карту, чтобы поставить метку</div>
+
+  <div class="bottombar">
+    <button class="nav-btn active" id="tabMap"><span class="ico">🗺</span>Карта</button>
+    <button class="nav-btn add-btn" id="tabAdd"><span class="ico">＋</span>Метка</button>
+    <button class="nav-btn" id="tabRating"><span class="ico">🏆</span>Рейтинг</button>
+    <button class="nav-btn" id="tabProfile"><span class="ico">🚙</span>Профиль</button>
+  </div>
+
+  <!-- Добавление метки -->
+  <div class="sheet-backdrop" id="addSheet">
+    <div class="sheet">
+      <h2>Новая точка <button class="close-btn" onclick="closeSheets()">✕</button></h2>
+      <div style="font-size:12px; color:var(--muted);" id="newCoords"></div>
+      <label>Класс сложности</label>
+      <div class="cls-grid">
+        <div class="cls-opt selected" data-cls="1 · C" data-color="#22c55e" data-pts="10" style="color:var(--c1)">1 · C<small>Стандарт · 10 очк</small></div>
+        <div class="cls-opt" data-cls="2 · C+" data-color="#f59e0b" data-pts="25" style="color:var(--c2)">2 · C+<small>Подгот. · 25 очк</small></div>
+        <div class="cls-opt" data-cls="3 · M" data-color="#ef4444" data-pts="50" style="color:var(--c3)">3 · M<small>Монстры · 50 очк</small></div>
+      </div>
+      <label>Название точки</label>
+      <input id="spotTitle" placeholder="Например: Грязевая ванна на Сухотино" />
+      <label>Заметка (необязательно)</label>
+      <textarea id="spotNote" placeholder="Глубина, нужен ли лебедиться и т.д."></textarea>
+      <button class="btn-primary" id="saveSpotBtn">Добавить на общую карту</button>
+    </div>
+  </div>
+
+  <!-- Рейтинг -->
+  <div class="sheet-backdrop" id="ratingSheet">
+    <div class="sheet">
+      <h2>Рейтинг Читы <button class="close-btn" onclick="closeSheets()">✕</button></h2>
+      <div id="ratingList"></div>
+    </div>
+  </div>
+
+  <!-- Профиль -->
+  <div class="sheet-backdrop" id="profileSheet">
+    <div class="sheet">
+      <h2>Мой экипаж <button class="close-btn" onclick="closeSheets()">✕</button></h2>
+      <label>Автомобиль</label>
+      <input id="carInput" placeholder="Например: УАЗ Патриот / TLC 80" />
+      <label>Госномер или позывной (отображается при взятии)</label>
+      <input id="plateInput" placeholder="Например: А123АА75" />
+      <button class="btn-primary" id="saveProfileBtn">Сохранить профиль</button>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://hvaxcstqspdewthfqahf.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_J1Oi8fGtFKFwBclj12-Wsg_KpwhChmj";
+
+    const headers = {
+      "apikey": SUPABASE_KEY,
+      "Authorization": `Bearer ${SUPABASE_KEY}`,
+      "Content-Type": "application/json",
+      "Prefer": "return=representation"
+    };
+
+    const map = L.map("map", { zoomControl: false }).setView([52.0339, 113.4994], 12);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      attribution: "&copy; OpenStreetMap &copy; CARTO",
+      maxZoom: 19
+    }).addTo(map);
+
+    const markersLayer = L.layerGroup().addTo(map);
+    let spots = [];
+    let addMode = false;
+    let pendingLatLng = null;
+    let selectedCls = { cls: "1 · C", color: "#22c55e", pts: 10 };
+
+    let profile = JSON.parse(localStorage.getItem("trophy_profile") || '{"car":"","plate":""}');
+    const statusDot = document.getElementById("statusDot");
+
+    function setStatus(state) {
+      statusDot.className = "status-dot " + (state === "ok" ? "ok" : state === "err" ? "err" : "");
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    async function loadSpots() {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/spots?select=*&order=created_at.desc`, { headers });
+        if (!res.ok) throw new Error(await res.text());
+        spots = await res.json();
+        setStatus("ok");
+        renderMarkers();
+        updateMyPoints();
+      } catch (e) {
+        console.error(e);
+        setStatus("err");
+      }
+    }
+
+    function renderMarkers() {
+      markersLayer.clearLayers();
+      spots.forEach(s => {
+        const label = (s.cls || "1").charAt(0);
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="marker-dot ${s.taken ? "taken" : ""}" style="background:${escapeHtml(s.color)}">${escapeHtml(label)}</div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        });
+        const marker = L.marker([s.lat, s.lng], { icon }).addTo(markersLayer);
+        const takenHtml = s.taken
+          ? `<div style="color:var(--c1);font-size:12px;margin-top:6px;">✓ Взял: <b>${escapeHtml(s.taken_by_plate || "Экипаж")}</b></div>`
+          : `<button class="popup-btn" onclick="takeSpot(${s.id})">Взять точку (+${s.pts} очк.)</button>`;
+        marker.bindPopup(`
+          <div style="min-width:190px;">
+            <span class="popup-cls" style="background:${escapeHtml(s.color)}">${escapeHtml(s.cls)} · ${s.pts} очк.</span>
+            <div style="font-weight:700;font-size:15px;">${escapeHtml(s.title)}</div>
+            ${s.note ? `<div style="font-size:12px;color:#cbd5e1;margin-top:4px;">${escapeHtml(s.note)}</div>` : ""}
+            ${takenHtml}
+          </div>
+        `);
+      });
+    }
+
+    function updateMyPoints() {
+      const plate = (profile.plate || "").trim().toUpperCase();
+      const total = spots
+        .filter(s => s.taken && (s.taken_by_plate || "").trim().toUpperCase() === plate && plate !== "")
+        .reduce((acc, s) => acc + (Number(s.pts) || 0), 0);
+      document.getElementById("ptsBadge").textContent = `${total} очк.`;
+    }
+
+    window.takeSpot = async function(id) {
+      if (!profile.plate || !profile.plate.trim()) {
+        map.closePopup();
+        openSheet("profileSheet");
+        return alert("Сначала укажи госномер или позывной в профиле!");
+      }
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/spots?id=eq.${id}`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({
+            taken: true,
+            taken_by_plate: profile.plate.trim().toUpperCase()
+          })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        map.closePopup();
+        await loadSpots();
+      } catch (e) {
+        alert("Ошибка сохранения: " + e.message);
+      }
+    };
+
+    function closeSheets() {
+      document.querySelectorAll(".sheet-backdrop").forEach(el => el.classList.remove("open"));
+    }
+    function openSheet(id) {
+      closeSheets();
+      document.getElementById(id).classList.add("open");
+    }
+
+    document.getElementById("tabMap").onclick = () => {
+      addMode = false;
+      document.getElementById("addHint").classList.remove("show");
+      closeSheets();
+    };
+    document.getElementById("tabAdd").onclick = () => {
+      addMode = !addMode;
+      document.getElementById("addHint").classList.toggle("show", addMode);
+    };
+    document.getElementById("tabRating").onclick = () => {
+      const scores = {};
+      spots.forEach(s => {
+        if (s.taken && s.taken_by_plate) {
+          const p = s.taken_by_plate.trim().toUpperCase();
+          scores[p] = (scores[p] || 0) + (Number(s.pts) || 0);
+        }
+      });
+      const list = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+      document.getElementById("ratingList").innerHTML = list.length
+        ? list.map(([plate, pts], i) => `<div class="leader-row"><span><b>${i+1}.</b> ${escapeHtml(plate)}</span><span class="leader-pts">${pts} очк.</span></div>`).join("")
+        : `<div style="color:var(--muted);font-size:14px;">Пока никто не взял ни одной точки. Будь первым!</div>`;
+      openSheet("ratingSheet");
+    };
+    document.getElementById("tabProfile").onclick = () => {
+      document.getElementById("carInput").value = profile.car || "";
+      document.getElementById("plateInput").value = profile.plate || "";
+      openSheet("profileSheet");
+    };
+    document.getElementById("refreshBtn").onclick = loadSpots;
+
+    document.querySelectorAll(".cls-opt").forEach(el => {
+      el.onclick = () => {
+        document.querySelectorAll(".cls-opt").forEach(x => x.classList.remove("selected"));
+        el.classList.add("selected");
+        selectedCls = {
+          cls: el.dataset.cls,
+          color: el.dataset.color,
+          pts: Number(el.dataset.pts)
+        };
+      };
+    });
+
+    map.on("click", e => {
+      if (!addMode) return;
+      pendingLatLng = e.latlng;
+      addMode = false;
+      document.getElementById("addHint").classList.remove("show");
+      document.getElementById("newCoords").textContent = `Координаты: ${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+      document.getElementById("spotTitle").value = "";
+      document.getElementById("spotNote").value = "";
+      openSheet("addSheet");
+    });
+
+    document.getElementById("saveSpotBtn").onclick = async () => {
+      const title = document.getElementById("spotTitle").value.trim();
+      const note = document.getElementById("spotNote").value.trim();
+      if (!title || !pendingLatLng) return alert("Введи название точки!");
+      const btn = document.getElementById("saveSpotBtn");
+      btn.disabled = true;
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/spots`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            lat: pendingLatLng.lat,
+            lng: pendingLatLng.lng,
+            cls: selectedCls.cls,
+            color: selectedCls.color,
+            pts: selectedCls.pts,
+            title,
+            note,
+            taken: false
+          })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        closeSheets();
+        await loadSpots();
+      } catch (e) {
+        alert("Не удалось сохранить точку: " + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    document.getElementById("saveProfileBtn").onclick = () => {
+      profile = {
+        car: document.getElementById("carInput").value.trim(),
+        plate: document.getElementById("plateInput").value.trim().toUpperCase()
+      };
+      localStorage.setItem("trophy_profile", JSON.stringify(profile));
+      updateMyPoints();
+      closeSheets();
+    };
+
+    loadSpots();
+    setInterval(loadSpots, 30000);
+  </script>
+</body>
+</html>
